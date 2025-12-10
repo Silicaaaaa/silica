@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Team Address Book</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <style>
+        .contact-card { border-left: 4px solid #0d6efd; transition: all 0.3s; }
+        .contact-card.bookmarked { border-left: 4px solid #ffc107; }
+        .method-item { margin-bottom: 8px; }
+        .star-icon { cursor: pointer; font-size: 1.2rem; }
+        .star-icon.filled { color: #ffc107; }
+    </style>
+</head>
+<body class="container mt-5">
+    <h1 class="text-center mb-5">Team Address Book</h1>
+    <div class="row mb-4">
+        <div class="col-md-6">
+            <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addContactModal">Add Contact</button>
+            <button class="btn btn-success ms-2" onclick="exportToExcel()">Export to Excel</button>
+            <label class="btn btn-info ms-2">
+                Import Excel <input type="file" accept=".xlsx,.xls" hidden onchange="importFromExcel(event)">
+            </label>
+            <button class="btn btn-secondary ms-2" onclick="filterBookmarked()">Show Bookmarked Only</button>
+            <button class="btn btn-secondary ms-1" onclick="showAllContacts()">Show All</button>
+        </div>
+    </div>
+    <div id="contactList" class="row gap-3"></div>
+    <div class="modal fade" id="addContactModal" tabindex="-1" aria-labelledby="addContactModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="addContactModalLabel">Add New Contact</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="contactForm">
+                        <input type="hidden" id="contactId">
+                        <div class="mb-3">
+                            <label class="form-label">Name</label>
+                            <input type="text" class="form-control" id="contactName" required>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Contact Methods</label>
+                            <div id="methodList">
+                                <div class="method-item d-flex gap-2">
+                                    <select class="form-select flex-grow-1 method-type">
+                                        <option value="phone">Phone</option>
+                                        <option value="email">Email</option>
+                                        <option value="wechat">WeChat</option>
+                                        <option value="address">Address</option>
+                                    </select>
+                                    <input type="text" class="form-control flex-grow-3 method-value" placeholder="Enter value">
+                                    <button type="button" class="btn btn-danger btn-sm" onclick="removeMethod(this)">-</button>
+                                </div>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline-primary mt-2" onclick="addMethod()">+ Add Method</button>
+                        </div>
+                        <div class="mb-3 form-check">
+                            <input type="checkbox" class="form-check-input" id="contactBookmarked">
+                            <label class="form-check-label" for="contactBookmarked">Bookmark this contact</label>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary" onclick="saveContact()">Save Contact</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let contacts = JSON.parse(localStorage.getItem('addressBookContacts')) || [];
+        let isFilteringBookmarked = false;
+        window.onload = renderContacts;
+        function renderContacts() {
+            const listEl = document.getElementById('contactList');
+            listEl.innerHTML = '';
+            const displayContacts = isFilteringBookmarked ? contacts.filter(c => c.bookmarked) : contacts;
+            if (displayContacts.length === 0) {
+                listEl.innerHTML = '<div class="col-12 text-center text-muted">No contacts found</div>';
+                return;
+            }
+            displayContacts.forEach(contact => {
+                let methodsHtml = '';
+                contact.methods.forEach(method => {
+                    methodsHtml += `<div><strong>${method.type}:</strong> ${method.value}</div>`;
+                });
+                const card = document.createElement('div');
+                card.className = `col-md-5 contact-card p-3 bg-white shadow-sm rounded ${contact.bookmarked ? 'bookmarked' : ''}`;
+                card.innerHTML = `
+                    <div class="d-flex justify-content-between align-items-start">
+                        <h5>${contact.name}</h5>
+                        <i class="star-icon ${contact.bookmarked ? 'filled' : ''}" onclick="toggleBookmark(${contact.id})">★</i>
+                    </div>
+                    <div class="mt-2">${methodsHtml}</div>
+                    <div class="mt-3">
+                        <button class="btn btn-sm btn-warning" onclick="editContact(${contact.id})">Edit</button>
+                        <button class="btn btn-sm btn-danger ms-2" onclick="deleteContact(${contact.id})">Delete</button>
+                    </div>
+                `;
+                listEl.appendChild(card);
+            });
+            localStorage.setItem('addressBookContacts', JSON.stringify(contacts));
+        }
+        function addMethod() {
+            const methodList = document.getElementById('methodList');
+            const newItem = document.createElement('div');
+            newItem.className = 'method-item d-flex gap-2';
+            newItem.innerHTML = `
+                <select class="form-select flex-grow-1 method-type">
+                    <option value="phone">Phone</option>
+                    <option value="email">Email</option>
+                    <option value="wechat">WeChat</option>
+                    <option value="address">Address</option>
+                </select>
+                <input type="text" class="form-control flex-grow-3 method-value" placeholder="Enter value">
+                <button type="button" class="btn btn-danger btn-sm" onclick="removeMethod(this)">-</button>
+            `;
+            methodList.appendChild(newItem);
+        }
+        function removeMethod(btn) {
+            const methodList = document.getElementById('methodList');
+            if (methodList.children.length > 1) {
+                btn.parentElement.remove();
+            } else {
+                alert('At least one contact method is required!');
+            }
+        }
+        function saveContact() {
+            const id = document.getElementById('contactId').value;
+            const name = document.getElementById('contactName').value;
+            const bookmarked = document.getElementById('contactBookmarked').checked;
+            const methodItems = document.querySelectorAll('.method-item');
+            const methods = [];
+            methodItems.forEach(item => {
+                const type = item.querySelector('.method-type').value;
+                const value = item.querySelector('.method-value').value;
+                if (value) methods.push({ type, value });
+            });
+            if (!name || methods.length === 0) {
+                alert('Name and at least one contact method are required!');
+                return;
+            }
+            if (id) {
+                const index = contacts.findIndex(c => c.id == id);
+                contacts[index] = { ...contacts[index], name, methods, bookmarked };
+            } else {
+                const newContact = {
+                    id: Date.now(),
+                    name,
+                    methods,
+                    bookmarked
+                };
+                contacts.push(newContact);
+            }
+            const modal = bootstrap.Modal.getInstance(document.getElementById('addContactModal'));
+            modal.hide();
+            resetForm();
+            renderContacts();
+        }
+        function resetForm() {
+            document.getElementById('contactForm').reset();
+            document.getElementById('contactId').value = '';
+            const methodList = document.getElementById('methodList');
+            methodList.innerHTML = `
+                <div class="method-item d-flex gap-2">
+                    <select class="form-select flex-grow-1 method-type">
+                        <option value="phone">Phone</option>
+                        <option value="email">Email</option>
+                        <option value="wechat">WeChat</option>
+                        <option value="address">Address</option>
+                    </select>
+                    <input type="text" class="form-control flex-grow-3 method-value" placeholder="Enter value">
+                    <button type="button" class="btn btn-danger btn-sm" onclick="removeMethod(this)">-</button>
+                </div>
+            `;
+        }
+        function editContact(id) {
+            const contact = contacts.find(c => c.id == id);
+            if (!contact) return;
+            document.getElementById('contactId').value = contact.id;
+            document.getElementById('contactName').value = contact.name;
+            document.getElementById('contactBookmarked').checked = contact.bookmarked;
+            const methodList = document.getElementById('methodList');
+            methodList.innerHTML = '';
+            contact.methods.forEach(method => {
+                const newItem = document.createElement('div');
+                newItem.className = 'method-item d-flex gap-2';
+                newItem.innerHTML = `
+                    <select class="form-select flex-grow-1 method-type">
+                        <option value="phone" ${method.type === 'phone' ? 'selected' : ''}>Phone</option>
+                        <option value="email" ${method.type === 'email' ? 'selected' : ''}>Email</option>
+                        <option value="wechat" ${method.type === 'wechat' ? 'selected' : ''}>WeChat</option>
+                        <option value="address" ${method.type === 'address' ? 'selected' : ''}>Address</option>
+                    </select>
+                    <input type="text" class="form-control flex-grow-3 method-value" value="${method.value}">
+                    <button type="button" class="btn btn-danger btn-sm" onclick="removeMethod(this)">-</button>
+                `;
+                methodList.appendChild(newItem);
+            });
+            const modal = new bootstrap.Modal(document.getElementById('addContactModal'));
+            modal.show();
+        }
+        function deleteContact(id) {
+            if (confirm('Are you sure to delete this contact?')) {
+                contacts = contacts.filter(c => c.id != id);
+                renderContacts();
+            }
+        }
+        function toggleBookmark(id) {
+            const index = contacts.findIndex(c => c.id == id);
+            contacts[index].bookmarked = !contacts[index].bookmarked;
+            renderContacts();
+        }
+        function filterBookmarked() {
+            isFilteringBookmarked = true;
+            renderContacts();
+        }
+        function showAllContacts() {
+            isFilteringBookmarked = false;
+            renderContacts();
+        }
+        function exportToExcel() {
+            const excelData = [];
+            excelData.push(['ID', 'Name', 'Phone', 'Email', 'WeChat', 'Address', 'Bookmarked']);
+            contacts.forEach(contact => {
+                const phone = contact.methods.find(m => m.type === 'phone')?.value || '';
+                const email = contact.methods.find(m => m.type === 'email')?.value || '';
+                const wechat = contact.methods.find(m => m.type === 'wechat')?.value || '';
+                const address = contact.methods.find(m => m.type === 'address')?.value || '';
+                excelData.push([
+                    contact.id,
+                    contact.name,
+                    phone,
+                    email,
+                    wechat,
+                    address,
+                    contact.bookmarked ? 'Yes' : 'No'
+                ]);
+            });
+            const ws = XLSX.utils.aoa_to_sheet(excelData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Contacts');
+            XLSX.writeFile(wb, `AddressBook_${new Date().toLocaleDateString().replace(/\//g, '-')}.xlsx`);
+        }
+        function importFromExcel(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const data = new Uint8Array(e.target.result);
+                const wb = XLSX.read(data, { type: 'array' });
+                const ws = wb.Sheets[wb.SheetNames[0]];
+                const jsonData = XLSX.utils.sheet_to_json(ws);
+                jsonData.forEach((row, index) => {
+                    if (index === 0 && row.Name === 'Name') return;
+                    const methods = [];
+                    if (row.Phone) methods.push({ type: 'phone', value: row.Phone });
+                    if (row.Email) methods.push({ type: 'email', value: row.Email });
+                    if (row.WeChat) methods.push({ type: 'wechat', value: row.WeChat });
+                    if (row.Address) methods.push({ type: 'address', value: row.Address });
+                    if (row.Name && methods.length > 0) {
+                        contacts.push({
+                            id: Date.now() + index,
+                            name: row.Name,
+                            methods,
+                            bookmarked: row.Bookmarked === 'Yes'
+                        });
+                    }
+                });
+                renderContacts();
+                alert(`Imported ${jsonData.length - 1} contacts successfully!`);
+                event.target.value = '';
+            };
+            reader.readAsArrayBuffer(file);
+        }
+    </script>
+</body>
+</html>
